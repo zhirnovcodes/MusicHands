@@ -16,8 +16,9 @@ const MODEL_URL =
 /** Published path (relative to index.js) → file on disk. */
 export async function runtimeAssets(): Promise<Record<string, string>> {
   return {
-    'mediapipe/vision_wasm_internal.js': resolve(WASM_DIR, 'vision_wasm_internal.js'),
-    'mediapipe/vision_wasm_internal.wasm': resolve(WASM_DIR, 'vision_wasm_internal.wasm'),
+    // The ES-module build: vision.ts / recognizer.ts load it with import(), in a worker or on the page.
+    'mediapipe/vision_wasm_module_internal.js': resolve(WASM_DIR, 'vision_wasm_module_internal.js'),
+    'mediapipe/vision_wasm_module_internal.wasm': resolve(WASM_DIR, 'vision_wasm_module_internal.wasm'),
     'models/gesture_recognizer.task': await modelPath(),
   };
 }

@@ -31,6 +31,9 @@ function pluginFolder(): Plugin {
 
 export default defineConfig({
   publicDir: false,
+  // Relative URLs: the folder is served from /plugins/<id>/, so chunks (the worker) resolve next to index.js.
+  base: './',
+  worker: { format: 'es' },
   define: { 'process.env.NODE_ENV': '"production"' },
   build: {
     target: 'es2022',

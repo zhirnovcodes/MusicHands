@@ -78,20 +78,20 @@ const factory: PluginFactory = {
     let warned = '';
 
     const recognizer = await loadRecognizer({
-      wasmLoader: host.assetUrl('mediapipe/vision_wasm_internal.js'),
-      wasmBinary: host.assetUrl('mediapipe/vision_wasm_internal.wasm'),
+      wasmLoader: host.assetUrl('mediapipe/vision_wasm_module_internal.js'),
+      wasmBinary: host.assetUrl('mediapipe/vision_wasm_module_internal.wasm'),
       model: host.assetUrl('models/gesture_recognizer.task'),
     });
 
     const camera = new HandCamera(
       recognizer,
-      (result) => {
+      (result, capturedAt) => {
         const { observations, hands } = observe(result);
         const r = rects.compute(observations, enabled);
-        const measured = tracker.step(observations, r, 1 - value('smoothing'));
+        const measured = tracker.step(observations, r, value('smoothing'), capturedAt / 1000);
         output.apply(measured, settings, now());
         for (const [k, v] of measured) shown.set(k, v);
-        view?.frame(camera.frame, hands, r, shown);
+        view?.frame(camera.video, hands, r, shown);
       },
       (s) => {
         // A lost camera releases held notes; a sliders hold its last value.
@@ -153,8 +153,15 @@ const factory: PluginFactory = {
       view?.sync();
     };
 
-    const mount = (el: HTMLElement): void => {
+    /** The view shows the camera's video element; give it back to the camera when the view goes. */
+    const closeView = (): void => {
       view?.destroy();
+      view = null;
+      camera.park();
+    };
+
+    const mount = (el: HTMLElement): void => {
+      closeView();
       view = createView(
         el,
         {
@@ -180,6 +187,7 @@ const factory: PluginFactory = {
           deviceId: camera.deviceId ?? deviceId,
           status: camera.status,
           fps: camera.fps,
+          stats: camera.stats,
         }),
       );
     };
@@ -255,8 +263,7 @@ const factory: PluginFactory = {
       },
       mount,
       unmount() {
-        view?.destroy();
-        view = null;
+        closeView();
       },
       suspend() {
         suspended = true;
@@ -268,10 +275,9 @@ const factory: PluginFactory = {
       },
       dispose() {
         document.removeEventListener('visibilitychange', onVisibility);
-        camera.close();
         output.releaseAll(now());
-        view?.destroy();
-        view = null;
+        closeView();
+        camera.close();
         listeners.clear();
         watchers.clear();
       },

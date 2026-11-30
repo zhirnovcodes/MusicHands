@@ -84,7 +84,7 @@ export function handSpan(points: Point[]): number {
 }
 
 /**
- * The frame given to MediaPipe is mirrored (selfie view), which inverts its handedness label,
+ * The result is that of a mirrored frame (selfie view; see mirror.ts), which inverts its handedness label,
  * so "Left" is the player's right hand. Same swap as the Python reader.
  * At most one observation per hand; extra detections of the same hand are dropped.
  */

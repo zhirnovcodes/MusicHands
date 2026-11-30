@@ -12,7 +12,7 @@ import {
 } from '../core/catalog';
 import type { HandLandmarks } from '../core/observe';
 import type { RectBounds, RectConfig, Rects } from '../core/rectangles';
-import { type CameraStatus, listCameras } from '../vision';
+import { type CameraStatus, type DelegateReason, listCameras, type TrackingStats } from '../vision';
 import { CSS } from './styles';
 
 export interface ViewHandlers {
@@ -29,11 +29,13 @@ export interface ViewState {
   deviceId: string | undefined;
   status: CameraStatus;
   fps: number;
+  stats: TrackingStats;
 }
 
 export interface View {
+  /** `src` is the live, unmirrored camera; the view shows it mirrored. Landmarks are already mirrored. */
   frame(
-    src: HTMLCanvasElement,
+    src: HTMLVideoElement,
     hands: HandLandmarks[],
     rects: Rects,
     values: ReadonlyMap<ControlKey, number>,
@@ -55,6 +57,29 @@ const CONNECTIONS: readonly [number, number][] = [
   [13, 17], [0, 17], [17, 18], [18, 19], [19, 20],
 ];
 const GRAB = 10;
+
+const REASON: Record<DelegateReason, string> = {
+  trial: 'trial running',
+  faster: 'faster in trial',
+  forced: 'forced by ?mh-delegate',
+  'software-gl': 'WebGL is software',
+  'gpu-failed': 'GPU failed',
+  'cpu-failed': 'CPU failed in trial',
+};
+
+const ms = (v: number | undefined): string => (v === undefined ? '–' : `${v.toFixed(1)} ms`);
+
+/** The debug overlay's text. */
+function debugText(s: TrackingStats): string {
+  const { delegate, reason, trialMs } = s.info;
+  return [
+    `${s.where} · ${delegate} (${REASON[reason]})`,
+    `trial      GPU ${ms(trialMs.GPU)} · CPU ${ms(trialMs.CPU)}`,
+    `mediapipe  ${ms(s.recognizeMs)}`,
+    `round trip ${ms(s.roundTripMs)}  grab ${ms(s.grabMs)}`,
+    `input      ${s.width}×${s.height} · ${s.fps} fps`,
+  ].join('\n');
+}
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -100,6 +125,14 @@ export function createView(container: HTMLElement, on: ViewHandlers, read: () =>
   canvas.height = H * dpr;
   const g = canvas.getContext('2d') as CanvasRenderingContext2D;
   g.scale(dpr, dpr);
+  // Debug overlay: click the status line, or ?mh-debug in the page URL.
+  const debug = el('pre', 'mh-debug', stage);
+  debug.hidden = !new URLSearchParams(location.search).has('mh-debug');
+  status.title = 'Click for tracking details';
+  status.addEventListener('click', () => {
+    debug.hidden = !debug.hidden;
+    if (!debug.hidden) debug.textContent = debugText(read().stats);
+  });
   const msg = el('div', 'mh-msg', stage);
   const msgText = el('div', '', msg);
   const msgBtn = el('button', 'mh-btn', msg);
@@ -168,7 +201,7 @@ export function createView(container: HTMLElement, on: ViewHandlers, read: () =>
   auto.addEventListener('change', () => on.setAutoRect(auto.checked));
 
   // Drawing
-  let last: { src: HTMLCanvasElement; hands: HandLandmarks[]; rects: Rects } | null = null;
+  let last: { src: HTMLVideoElement; hands: HandLandmarks[]; rects: Rects } | null = null;
   let fit = { x: 0, y: 0, w: W, h: H };
   const toCanvas = (nx: number, ny: number): { x: number; y: number } => ({
     x: fit.x + nx * fit.w,
@@ -179,17 +212,21 @@ export function createView(container: HTMLElement, on: ViewHandlers, read: () =>
     y: Math.min(1, Math.max(0, (y - fit.y) / fit.h)),
   });
 
+  // The camera image is the <video> element under the canvas (mirrored and fitted by CSS, composited
+  // by the browser); the canvas is transparent and only draws the overlay. Drawing the video into the
+  // canvas each frame was a full-size copy, at 2× on retina screens.
   const draw = (): void => {
-    g.fillStyle = '#000';
-    g.fillRect(0, 0, W, H);
+    g.clearRect(0, 0, W, H);
     if (!last) return;
     const { src, hands, rects } = last;
-    if (src.width > 0 && src.height > 0) {
-      const s = Math.min(W / src.width, H / src.height);
-      fit = { w: src.width * s, h: src.height * s, x: 0, y: 0 };
+    const vw = src.videoWidth;
+    const vh = src.videoHeight;
+    if (vw > 0 && vh > 0) {
+      // Same box as `object-fit: contain`.
+      const s = Math.min(W / vw, H / vh);
+      fit = { w: vw * s, h: vh * s, x: 0, y: 0 };
       fit.x = (W - fit.w) / 2;
       fit.y = (H - fit.h) / 2;
-      g.drawImage(src, fit.x, fit.y, fit.w, fit.h);
     }
     for (const hand of HANDS) {
       const r = rects[hand];
@@ -345,6 +382,10 @@ export function createView(container: HTMLElement, on: ViewHandlers, read: () =>
 
   return {
     frame(src, hands, rects, values) {
+      if (src.parentNode !== stage) {
+        src.className = 'mh-video';
+        stage.insertBefore(src, canvas);
+      }
       last = { src, hands, rects: drag ? { ...rects, ...last?.rects } : rects };
       draw();
       for (const [key, { mark }] of buttons) {
@@ -358,6 +399,7 @@ export function createView(container: HTMLElement, on: ViewHandlers, read: () =>
         lastStatusAt = now;
         const s = read();
         if (s.status.state === 'on') statusText.textContent = `Tracking · ${s.fps} fps`;
+        if (!debug.hidden) debug.textContent = debugText(s.stats);
       }
     },
     sync,

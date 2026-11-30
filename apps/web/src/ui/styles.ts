@@ -39,8 +39,19 @@ export const CSS = `
 .mh-check input { margin: 0; accent-color: var(--mh-ok); }
 .mh-body { display: grid; grid-template-columns: 400px 1fr; gap: 6px; min-height: 0; }
 .mh-stage { position: relative; width: 400px; height: 300px; background: #000; border-radius: 4px; overflow: hidden; }
-.mh-canvas { display: block; width: 400px; height: 300px; touch-action: none; }
+.mh-video {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+  transform: scaleX(-1); pointer-events: none;
+}
+.mh-canvas { position: relative; display: block; width: 400px; height: 300px; touch-action: none; }
 .mh-canvas[data-edit="1"] { cursor: move; }
+.mh-status { cursor: pointer; }
+.mh-debug {
+  position: absolute; left: 6px; top: 6px; margin: 0; padding: 4px 6px; border-radius: 3px;
+  font: 10px/1.4 ui-monospace, Menlo, Consolas, monospace; color: #e7e9ee; background: rgba(0, 0, 0, 0.7);
+  white-space: pre; pointer-events: none;
+}
+.mh-debug[hidden] { display: none; }
 .mh-msg {
   position: absolute; inset: 0; display: flex; flex-direction: column; gap: 10px;
   align-items: center; justify-content: center; padding: 24px; text-align: center;

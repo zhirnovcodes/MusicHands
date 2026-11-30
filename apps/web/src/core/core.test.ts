@@ -1,7 +1,7 @@
 import type { PluginEvent } from 'ivandaw-core';
 import { describe, expect, it } from 'vitest';
 import { ALL_KEYS, type ControlKey, type TriggerKey } from './catalog';
-import { ControlTracker, spanToZ } from './controls';
+import { ControlTracker, smoothingCutoff, spanToZ } from './controls';
 import { type HandObservation, observe, type Point, type RecognizerResult } from './observe';
 import { Output, type OutputSettings } from './output';
 import { normalizeX, normalizeY, Rectangles } from './rectangles';
@@ -80,12 +80,46 @@ describe('rectangles', () => {
 });
 
 describe('control tracker', () => {
-  it('maps palm position to 0..255 and smooths toward it', () => {
+  const rects = { L: { minX: 0, minY: 0, maxX: 1, maxY: 1 } };
+  /** Feeds palm X positions at `fps`; returns the last palm_x. */
+  const run = (xs: number[], smoothing: number, fps = 30): number => {
     const t = new ControlTracker();
-    const rects = { L: { minX: 0, minY: 0, maxX: 1, maxY: 1 } };
-    expect(t.step([hand({ hand: 'L', palmX: 0.2 })], rects, 0.5).get('L:palm_x')).toBe(51);
-    // Halfway from 51 toward 204.
-    expect(t.step([hand({ hand: 'L', palmX: 0.8 })], rects, 0.5).get('L:palm_x')).toBe(128);
+    let v = 0;
+    xs.forEach((x, i) => {
+      v = t.step([hand({ hand: 'L', palmX: x })], rects, smoothing, i / fps).get('L:palm_x') ?? NaN;
+    });
+    return v;
+  };
+
+  it('maps palm position to 0..255; no smoothing follows at once', () => {
+    expect(run([0.2], 0.5)).toBe(51);
+    expect(run([0.2, 0.8], 0)).toBe(204);
+  });
+
+  it('a small wobble is smoothed like the old per-frame average', () => {
+    // 51 → 54 (a jitter-sized step): old average with smoothing 0.5 gave 51 + 0.5 * 3 = 52.5.
+    expect(run([0.2, 54 / 255], 0.5)).toBeGreaterThanOrEqual(52);
+    expect(run([0.2, 54 / 255], 0.5)).toBeLessThanOrEqual(53);
+    expect(smoothingCutoff(0)).toBe(Infinity);
+    expect(smoothingCutoff(0.9)).toBeLessThan(smoothingCutoff(0.5));
+  });
+
+  it('a fast move is followed much more closely than the old average', () => {
+    // A sweep from 26 to 230 over 5 frames at 30 fps, smoothing 0.55. At the end of the sweep the
+    // old per-frame average was ~48 behind; One Euro is within ~5.
+    const sweep = [0.1, 0.1, 0.1, 0.26, 0.42, 0.58, 0.74, 0.9];
+    let old = 0.1 * 255;
+    for (const x of sweep) old += 0.45 * (x * 255 - old);
+    expect(229.5 - old).toBeGreaterThan(40);
+    expect(229.5 - run(sweep, 0.55)).toBeLessThan(10);
+  });
+
+  it('the same motion gives the same value at 15, 30 or 60 fps', () => {
+    // 0.2 → 0.8 over 0.4 s, read at 0.4 s.
+    const at = (fps: number) =>
+      run(Array.from({ length: Math.round(fps * 0.4) + 1 }, (_, i) => 0.2 + 0.6 * Math.min(1, i / fps / 0.4)), 0.55, fps);
+    expect(Math.abs(at(15) - at(30))).toBeLessThanOrEqual(2);
+    expect(Math.abs(at(60) - at(30))).toBeLessThanOrEqual(2);
   });
 
   it('Z grows as the hand comes closer', () => {
@@ -97,7 +131,7 @@ describe('control tracker', () => {
   it('gesture hysteresis: on at 0.65, off below 0.45', () => {
     const t = new ControlTracker();
     const fist = (score: number) =>
-      t.step([hand({ hand: 'R', gestureId: 'closed_fist', gestureScore: score })], {}, 1).get('R:closed_fist');
+      t.step([hand({ hand: 'R', gestureId: 'closed_fist', gestureScore: score })], {}, 0, 0).get('R:closed_fist');
     expect(fist(0.6)).toBe(0);
     expect(fist(0.7)).toBe(1);
     expect(fist(0.5)).toBe(1);
@@ -106,11 +140,11 @@ describe('control tracker', () => {
 
   it('a hand out of view: triggers 0, sliders hold (absent), and it jumps back on return', () => {
     const t = new ControlTracker();
-    t.step([hand({ hand: 'L', palmX: 0, gestureId: 'open_palm', gestureScore: 0.9 })], {}, 0.1);
-    const gone = t.step([], {}, 0.1);
+    t.step([hand({ hand: 'L', palmX: 0, gestureId: 'open_palm', gestureScore: 0.9 })], {}, 0.9, 0);
+    const gone = t.step([], {}, 0.9, 0.033);
     expect(gone.get('L:open_palm')).toBe(0);
     expect(gone.has('L:palm_x')).toBe(false);
-    expect(t.step([hand({ hand: 'L', palmX: 1 })], {}, 0.1).get('L:palm_x')).toBe(255);
+    expect(t.step([hand({ hand: 'L', palmX: 1 })], {}, 0.9, 0.066).get('L:palm_x')).toBe(255);
   });
 });
 

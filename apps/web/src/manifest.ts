@@ -3,7 +3,7 @@
 import type { PluginManifest } from 'ivandaw-core';
 
 export const ID = 'com.ivandaw.musichands';
-export const VERSION = '0.1.0';
+export const VERSION = '0.2.0';
 
 export const manifest: PluginManifest = {
   id: ID,

@@ -50,7 +50,9 @@ jobs:
         working-directory: apps/web/dist-daw
         run: |
           test -f index.js && test -f manifest.json
-          test -f mediapipe/vision_wasm_internal.wasm && test -f models/gesture_recognizer.task
+          test -f mediapipe/vision_wasm_module_internal.js && test -f mediapipe/vision_wasm_module_internal.wasm
+          test -f models/gesture_recognizer.task
+          ls assets/vision.worker-*.js
           zip -r "$GITHUB_WORKSPACE/musichands-daw.zip" .
 
       - uses: actions/upload-artifact@v4
